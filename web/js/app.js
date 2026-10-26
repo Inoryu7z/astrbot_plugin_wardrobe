@@ -27,7 +27,7 @@
     {key:'category',label:'分类',type:'select',options:['人物','衣服']},
     {key:'style',label:'风格',type:'tags'},
     {key:'clothing_type',label:'服装类型',type:'tags'},
-    {key:'exposure_level',label:'暴露程度',type:'select',options:['保守','轻微','中等','明显','极限']},
+    {key:'exposure_level',label:'暴露程度',type:'select',options:['保守','轻微','中等','较明显','明显','极限']},
     {key:'exposure_features',label:'暴露特征',type:'tags',hint:'如：露肩、露背、透视、开叉'},
     {key:'key_features',label:'关键特征',type:'tags',hint:'3-5个最突出的视觉特征'},
     {key:'prop_objects',label:'道具物品',type:'tags',hint:'如：手机、扇子、玩偶'},
@@ -56,7 +56,7 @@
 
   let state={
     page:1, perPage:24, total:0,
-    category:'', persona:'', style:'', scene:'', shot_size:'', atmosphere:'', favorite:'', perfect:false, ref_strength:'', desc_max_len:'', unanalyzed:'', sort_by:'created_at',
+    category:'', persona:'', style:'', shot_size:'', exposure_level:'', favorite:'', perfect:false, ref_strength:'', desc_max_len:'', unanalyzed:'', sort_by:'created_at',
     searchQuery:'', batchMode:false,
     selectedIds:new Set(),
     currentImageId:null,
@@ -210,9 +210,8 @@
       const pools=data.pools||{};
       const filterMap={
         style:{sel:'#styleFilter',stateKey:'style'},
-        scene:{sel:'#sceneFilter',stateKey:'scene'},
         shot_size:{sel:'#shotSizeFilter',stateKey:'shot_size'},
-        atmosphere:{sel:'#atmosphereFilter',stateKey:'atmosphere'},
+        exposure_level:{sel:'#exposureFilter',stateKey:'exposure_level'},
       };
       Object.entries(filterMap).forEach(([poolKey,cfg])=>{
         const sel=$(cfg.sel);
@@ -288,9 +287,9 @@
       if(state.searchQuery){
         url=`/api/search?q=${encodeURIComponent(state.searchQuery)}&persona=${encodeURIComponent(state.persona)}&category=${encodeURIComponent(state.category)}&favorite=${encodeURIComponent(state.favorite)}&perfect=${state.perfect?1:''}&limit=${state.perPage}`;
       }else if(state.sort_by==='random'){
-        url=`/api/images?page=1&per_page=500&category=${encodeURIComponent(state.category)}&persona=${encodeURIComponent(state.persona)}&style=${encodeURIComponent(state.style)}&scene=${encodeURIComponent(state.scene)}&shot_size=${encodeURIComponent(state.shot_size)}&atmosphere=${encodeURIComponent(state.atmosphere)}&favorite=${encodeURIComponent(state.favorite)}&perfect=${state.perfect?1:''}&ref_strength=${encodeURIComponent(state.ref_strength)}&sort_by=random&lightweight=1&desc_max_len=${encodeURIComponent(state.desc_max_len)}&unanalyzed=${encodeURIComponent(state.unanalyzed)}`;
+        url=`/api/images?page=1&per_page=500&category=${encodeURIComponent(state.category)}&persona=${encodeURIComponent(state.persona)}&style=${encodeURIComponent(state.style)}&shot_size=${encodeURIComponent(state.shot_size)}&exposure_level=${encodeURIComponent(state.exposure_level)}&favorite=${encodeURIComponent(state.favorite)}&perfect=${state.perfect?1:''}&ref_strength=${encodeURIComponent(state.ref_strength)}&sort_by=random&lightweight=1&desc_max_len=${encodeURIComponent(state.desc_max_len)}&unanalyzed=${encodeURIComponent(state.unanalyzed)}`;
       }else{
-        url=`/api/images?page=${state.page}&per_page=${state.perPage}&category=${encodeURIComponent(state.category)}&persona=${encodeURIComponent(state.persona)}&style=${encodeURIComponent(state.style)}&scene=${encodeURIComponent(state.scene)}&shot_size=${encodeURIComponent(state.shot_size)}&atmosphere=${encodeURIComponent(state.atmosphere)}&favorite=${encodeURIComponent(state.favorite)}&perfect=${state.perfect?1:''}&ref_strength=${encodeURIComponent(state.ref_strength)}&sort_by=${encodeURIComponent(state.sort_by)}&lightweight=1&desc_max_len=${encodeURIComponent(state.desc_max_len)}&unanalyzed=${encodeURIComponent(state.unanalyzed)}`;
+        url=`/api/images?page=${state.page}&per_page=${state.perPage}&category=${encodeURIComponent(state.category)}&persona=${encodeURIComponent(state.persona)}&style=${encodeURIComponent(state.style)}&shot_size=${encodeURIComponent(state.shot_size)}&exposure_level=${encodeURIComponent(state.exposure_level)}&favorite=${encodeURIComponent(state.favorite)}&perfect=${state.perfect?1:''}&ref_strength=${encodeURIComponent(state.ref_strength)}&sort_by=${encodeURIComponent(state.sort_by)}&lightweight=1&desc_max_len=${encodeURIComponent(state.desc_max_len)}&unanalyzed=${encodeURIComponent(state.unanalyzed)}`;
       }
 
       const resp=await api(url);
@@ -448,7 +447,7 @@
   async function preloadPage2AndOriginals(){
     if(!state.allLoaded){
       try{
-        const url=`/api/images?page=${state.page}&per_page=${state.perPage}&category=${encodeURIComponent(state.category)}&persona=${encodeURIComponent(state.persona)}&style=${encodeURIComponent(state.style)}&scene=${encodeURIComponent(state.scene)}&shot_size=${encodeURIComponent(state.shot_size)}&atmosphere=${encodeURIComponent(state.atmosphere)}&favorite=${encodeURIComponent(state.favorite)}&perfect=${state.perfect?1:''}&ref_strength=${encodeURIComponent(state.ref_strength)}&sort_by=${encodeURIComponent(state.sort_by)}&lightweight=1&desc_max_len=${encodeURIComponent(state.desc_max_len)}&unanalyzed=${encodeURIComponent(state.unanalyzed)}`;
+        const url=`/api/images?page=${state.page}&per_page=${state.perPage}&category=${encodeURIComponent(state.category)}&persona=${encodeURIComponent(state.persona)}&style=${encodeURIComponent(state.style)}&shot_size=${encodeURIComponent(state.shot_size)}&exposure_level=${encodeURIComponent(state.exposure_level)}&favorite=${encodeURIComponent(state.favorite)}&perfect=${state.perfect?1:''}&ref_strength=${encodeURIComponent(state.ref_strength)}&sort_by=${encodeURIComponent(state.sort_by)}&lightweight=1&desc_max_len=${encodeURIComponent(state.desc_max_len)}&unanalyzed=${encodeURIComponent(state.unanalyzed)}`;
         const resp=await api(url);
         if(resp&&resp.ok){
           const data=await resp.json();
@@ -463,7 +462,7 @@
   async function preloadNextPage(){
     if(state.allLoaded||state.preloadedPage2)return;
     try{
-      const url=`/api/images?page=${state.page}&per_page=${state.perPage}&category=${encodeURIComponent(state.category)}&persona=${encodeURIComponent(state.persona)}&style=${encodeURIComponent(state.style)}&scene=${encodeURIComponent(state.scene)}&shot_size=${encodeURIComponent(state.shot_size)}&atmosphere=${encodeURIComponent(state.atmosphere)}&favorite=${encodeURIComponent(state.favorite)}&perfect=${state.perfect?1:''}&ref_strength=${encodeURIComponent(state.ref_strength)}&sort_by=${encodeURIComponent(state.sort_by)}&lightweight=1&desc_max_len=${encodeURIComponent(state.desc_max_len)}&unanalyzed=${encodeURIComponent(state.unanalyzed)}`;
+      const url=`/api/images?page=${state.page}&per_page=${state.perPage}&category=${encodeURIComponent(state.category)}&persona=${encodeURIComponent(state.persona)}&style=${encodeURIComponent(state.style)}&shot_size=${encodeURIComponent(state.shot_size)}&exposure_level=${encodeURIComponent(state.exposure_level)}&favorite=${encodeURIComponent(state.favorite)}&perfect=${state.perfect?1:''}&ref_strength=${encodeURIComponent(state.ref_strength)}&sort_by=${encodeURIComponent(state.sort_by)}&lightweight=1&desc_max_len=${encodeURIComponent(state.desc_max_len)}&unanalyzed=${encodeURIComponent(state.unanalyzed)}`;
       const resp=await api(url);
       if(resp&&resp.ok){
         const data=await resp.json();
@@ -1109,7 +1108,7 @@
     btn.disabled=true;
     btn.textContent='加载中...';
     try{
-      let url=`/api/images/ids?category=${encodeURIComponent(state.category)}&persona=${encodeURIComponent(state.persona)}&style=${encodeURIComponent(state.style)}&scene=${encodeURIComponent(state.scene)}&shot_size=${encodeURIComponent(state.shot_size)}&atmosphere=${encodeURIComponent(state.atmosphere)}&favorite=${encodeURIComponent(state.favorite)}&perfect=${state.perfect?1:''}&ref_strength=${encodeURIComponent(state.ref_strength)}&desc_max_len=${encodeURIComponent(state.desc_max_len)}&unanalyzed=${encodeURIComponent(state.unanalyzed)}`;
+      let url=`/api/images/ids?category=${encodeURIComponent(state.category)}&persona=${encodeURIComponent(state.persona)}&style=${encodeURIComponent(state.style)}&shot_size=${encodeURIComponent(state.shot_size)}&exposure_level=${encodeURIComponent(state.exposure_level)}&favorite=${encodeURIComponent(state.favorite)}&perfect=${state.perfect?1:''}&ref_strength=${encodeURIComponent(state.ref_strength)}&desc_max_len=${encodeURIComponent(state.desc_max_len)}&unanalyzed=${encodeURIComponent(state.unanalyzed)}`;
       const resp=await api(url);
       if(!resp||!resp.ok){toast('获取图片列表失败','error');return;}
       const data=await resp.json();
@@ -2111,15 +2110,14 @@
   }
 
   function _statsChartClick(filterKey,value){
+    if(filterKey==='scene'||filterKey==='atmosphere')return;
     toggleStatsView(false);
-    state.style='';state.scene='';state.atmosphere='';state.shot_size='';state.ref_strength='';state.desc_max_len='';state.unanalyzed='';
-    $('#styleFilter').value='';$('#sceneFilter').value='';
-    $('#atmosphereFilter').value='';$('#shotSizeFilter').value='';$('#refStrengthFilter').value='';
+    state.style='';state.shot_size='';state.exposure_level='';state.ref_strength='';state.desc_max_len='';state.unanalyzed='';
+    $('#styleFilter').value='';$('#shotSizeFilter').value='';
+    $('#exposureFilter').value='';$('#refStrengthFilter').value='';
     if($('#descLenFilter'))$('#descLenFilter').value='';
     $('#unanalyzedFilter').value='';
     if(filterKey==='style'){state.style=value;$('#styleFilter').value=value;}
-    else if(filterKey==='scene'){state.scene=value;$('#sceneFilter').value=value;}
-    else if(filterKey==='atmosphere'){state.atmosphere=value;$('#atmosphereFilter').value=value;}
     else if(filterKey==='shot_size'){state.shot_size=value;$('#shotSizeFilter').value=value;}
     state.page=1;state.allLoaded=false;loadImages(true);
   }

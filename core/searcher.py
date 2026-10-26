@@ -98,7 +98,7 @@ SEARCH_PARSE_SYSTEM_PROMPT = """# 角色
 # 可用查询字段
 - category: "人物" 或 "衣服"（可选）
 - style: 风格列表，从风格池中选择（可选）
-- exposure_level: "保守"/"轻微"/"中等"/"明显"/"极限"（可选）
+- exposure_level: "保守"/"轻微"/"中等"/"较明显"/"明显"/"极限"（可选）
 - scene: 场景列表，从场景池中选择（可选）
 - atmosphere: 氛围列表，从氛围池中选择（可选）
 - pose_type: 从姿势类型池中选择（可选）

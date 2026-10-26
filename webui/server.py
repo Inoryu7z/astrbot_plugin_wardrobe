@@ -342,6 +342,7 @@ class WardrobeWebServer:
             else:
                 persona = persona or None
             style = request.args.get("style", "")
+            exposure_level = request.args.get("exposure_level", "")
             scene = request.args.get("scene", "")
             shot_size = request.args.get("shot_size", "")
             atmosphere = request.args.get("atmosphere", "")
@@ -356,7 +357,7 @@ class WardrobeWebServer:
 
             offset = (page - 1) * per_page
 
-            needs_search = style or scene or atmosphere or shot_size or (persona is not None) or category or (favorite in ("favorite", "like")) or perfect or ref_strength
+            needs_search = style or exposure_level or scene or atmosphere or shot_size or (persona is not None) or category or (favorite in ("favorite", "like")) or perfect or ref_strength
             if needs_search:
                 style_list = [style] if style else None
                 scene_list = [scene] if scene else None
@@ -365,6 +366,7 @@ class WardrobeWebServer:
                     category=category or None,
                     persona=persona,
                     style=style_list,
+                    exposure_level=exposure_level or None,
                     scene=scene_list,
                     atmosphere=atmosphere_list,
                     shot_size=shot_size or None,
@@ -381,6 +383,7 @@ class WardrobeWebServer:
                     category=category or None,
                     persona=persona,
                     style=style_list,
+                    exposure_level=exposure_level or None,
                     scene=scene_list,
                     atmosphere=atmosphere_list,
                     shot_size=shot_size or None,
@@ -762,6 +765,7 @@ class WardrobeWebServer:
             else:
                 persona = persona or None
             style = request.args.get("style", "")
+            exposure_level = request.args.get("exposure_level", "")
             scene = request.args.get("scene", "")
             atmosphere = request.args.get("atmosphere", "")
             shot_size = request.args.get("shot_size", "")
@@ -778,6 +782,7 @@ class WardrobeWebServer:
                 category=category or None,
                 persona=persona,
                 style=style_list,
+                exposure_level=exposure_level,
                 scene=scene_list,
                 atmosphere=atmosphere_list,
                 shot_size=shot_size or None,

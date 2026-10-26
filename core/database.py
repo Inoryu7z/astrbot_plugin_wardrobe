@@ -1179,6 +1179,7 @@ class WardrobeDatabase:
         category: Optional[str] = None,
         persona: Optional[str] = None,
         style: Optional[list[str]] = None,
+        exposure_level: Optional[str] = None,
         scene: Optional[list[str]] = None,
         atmosphere: Optional[list[str]] = None,
         shot_size: Optional[str] = None,
@@ -1189,7 +1190,8 @@ class WardrobeDatabase:
         exclude_persona: str = "",
     ) -> list[str]:
         conditions, params = self._build_search_conditions(
-            category=category, style=style, scene=scene, atmosphere=atmosphere,
+            category=category, style=style, exposure_level=exposure_level,
+            scene=scene, atmosphere=atmosphere,
             persona=persona or "", shot_size=shot_size, favorite=favorite, ref_strength=ref_strength,
             desc_max_len=desc_max_len, unanalyzed=unanalyzed,
             exclude_persona=exclude_persona,
