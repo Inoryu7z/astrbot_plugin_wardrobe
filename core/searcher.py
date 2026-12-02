@@ -1,5 +1,6 @@
 import asyncio
 import json
+import random
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -215,6 +216,22 @@ _PERFECT_WEIGHT = 0.25
 # 取值 70 = 打分提示词里「大致符合」档的下限。
 _PERFECT_SCORE_FLOOR = 70.0
 
+# 累计使用惩罚：把「这张图被用过多少次」变成长期有效的负分，而不是只靠
+# 「近 N 天冷却」的时间窗——冷却一到期，用过的图就跟没用过完全一样，两个月后
+# 同一批图必然复发。这里按全局累计使用次数归一化后加进最终分（与完美加权同一套
+# 比值思路），用得越多越往后排；达到 _USAGE_SATURATION 次后不再加深。
+_USAGE_WEIGHT = 0.15
+_USAGE_SATURATION = 5
+
+# 质量带随机：最终分在最高分 _QUALITY_BAND 以内的候选视为「同等可用」，
+# 在带内按最终分加权随机取图，而不是永远取 argmax。解决同一句 query、
+# 同一批候选时每次都被模型选回同一张的问题。
+_QUALITY_BAND = 0.06
+
+# 打分模式下让模型多给的候选数：这些是给最终加权/轮换比较用的，不是要多返回几张。
+# 只多要 1 张时质量带里最多只有 2 个人，轮换会退化成两张互替。
+_WEIGHTED_EXTRA_CANDIDATES = 3
+
 SEARCH_VISION_SELECT_SCORED_SYSTEM_PROMPT = """# 角色
 你是图片选择助手。你会直接看到若干张候选图片，并拿到每张图的用户标签，请从中选出符合用户需求的图片，并给每张选中图打一个匹配分。
 
@@ -248,34 +265,96 @@ SEARCH_VISION_SELECT_SCORED_SYSTEM_PROMPT = """# 角色
 3. 只输出 JSON，不要输出解释"""
 
 
+def _safe_int(value: Any) -> int:
+    """把数据库/字符串里的计数安全转成 int，异常值一律当 0。"""
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _usage_norm(cand: dict[str, Any]) -> float:
+    """累计使用次数的归一化值（0~1）。全局累计、参考图计数与候选自带 use_count 取最大。"""
+    raw = max(
+        _safe_int(cand.get("_usage_total")),
+        _safe_int(cand.get("use_count")),
+        _safe_int(cand.get("ref_use_count")),
+    )
+    if raw <= 0:
+        return 0.0
+    return min(1.0, raw / float(_USAGE_SATURATION))
+
+
 def _apply_perfect_weight(
     scored: list[tuple[dict[str, Any], float]],
     max_select: int,
     weight: float = _PERFECT_WEIGHT,
     floor: float = _PERFECT_SCORE_FLOOR,
+    usage_weight: float = 0.0,
+    quality_band: float = 0.0,
+    rng: Optional[random.Random] = None,
 ) -> list[dict[str, Any]]:
-    """把模型的匹配分与「完美」标记合成最终分并重排。
+    """把模型匹配分、完美标记与累计使用次数合成最终分并取图。
 
-    最终分 = (匹配分 / 本次最高匹配分) * (1 - w) + 完美标记 * w
+    最终分 = [(匹配分 / 本次最高分) * (1 - 完美权重) + 完美标记 * 完美权重]
+             * (1 - 使用权重)
+             + (1 - 使用惩罚) * 使用权重
 
     用比值而非原始分，模型的打分尺度再怎么漂移都不影响权重；完美图拿不到
     最高分的 (1-2w)/(1-w) 就赢不了。另有一道绝对下限：完美图自身得分低于
     floor 时不给那份权重——比值是相对的，最佳图整体偏低时会把不合格的完美图
     也抬上来，绝对下限堵的就是这个洞。
+
+    使用项按 (1 - 使用权重) 从原分里等比扣除，而不是直接压低匹配项——否则
+    等于变相放大完美权重、拉低完美图反超门槛，破坏原有 67% 的口径。
+    使用惩罚按全局累计次数归一化，长期有效（不随时间窗消失）；完美图的惩罚减半，
+    避免「打得多的完美图」长期霸榜。quality_band > 0 时，最终分在最高分 band
+    以内的候选视为同等可用，在带内按最终分加权随机抽取，而不是每次取第一名。
     """
     if not scored:
         return []
     top = max(s for _, s in scored)
     if top <= 0:
         top = 1.0
-    ranked = sorted(
-        scored,
-        key=lambda t: -(
-            (t[1] / top) * (1.0 - weight)
-            + (weight if (t[0].get("perfect") and t[1] >= floor) else 0.0)
-        ),
-    )
-    return [c for c, _ in ranked[:max_select]]
+
+    ranked: list[tuple[float, dict[str, Any]]] = []
+    for cand, score in scored:
+        perfect = bool(cand.get("perfect"))
+        # 低于绝对下限的完美图不享受任何完美待遇（加分与惩罚减半都没有），
+        # 否则「模型自己都觉得不行」的图会靠减半惩罚挤回质量带。
+        perfect_bonus = perfect and score >= floor
+        perfect_term = weight if perfect_bonus else 0.0
+        penalty_factor = 0.5 if perfect_bonus else 1.0
+        usage_term = (1.0 - penalty_factor * _usage_norm(cand)) * usage_weight
+        base = (score / top) * (1.0 - weight) + perfect_term
+        final = base * (1.0 - usage_weight) + usage_term
+        ranked.append((final, cand))
+    ranked.sort(key=lambda t: -t[0])
+
+    if max_select <= 0:
+        return []
+    if quality_band <= 0:
+        return [c for _, c in ranked[:max_select]]
+
+    best = ranked[0][0]
+    pool = [t for t in ranked if t[0] >= best - quality_band]
+    if len(pool) <= 1 or len(pool) <= max_select:
+        return [c for _, c in ranked[:max_select]]
+
+    generator = rng or random
+    picked: list[dict[str, Any]] = []
+    remaining = list(pool)
+    while remaining and len(picked) < max_select:
+        choice = generator.choices(remaining, weights=[max(t[0], 1e-6) for t in remaining], k=1)[0]
+        picked.append(choice[1])
+        remaining.remove(choice)
+    if len(picked) < max_select:
+        for _, cand in ranked:
+            if cand not in picked:
+                picked.append(cand)
+            if len(picked) >= max_select:
+                break
+    return picked[:max_select]
 
 
 def _vision_map_line(idx: int, cand: dict[str, Any]) -> str:
@@ -632,6 +711,15 @@ class ImageSearcher:
             if not candidates:
                 logger.debug("[Wardrobe] 冷却过滤后无候选图片")
                 return [], meta
+
+        # 长期使用账本：把累计使用次数先留在候选上，供参考图加权使用。
+        # 后面的 per-persona 注入会覆盖 use_count，所以必须先存一份。
+        # ref_use_count 是参考图专用计数，空人格取图也会累加（use_count 不会）。
+        for c in candidates:
+            c["_usage_total"] = max(
+                _safe_int(c.get("use_count")),
+                _safe_int(c.get("ref_use_count")),
+            )
 
         # 按当前人格注入 use_count（按人格独立热度）
         # current_persona 为空时（空人格）不记热度，use_count 保持 0
@@ -1177,8 +1265,9 @@ class ImageSearcher:
         mapping = "\n".join(
             _vision_map_line(i, c) for i, (c, _) in enumerate(pairs, 1)
         )
-        # 打分模式多要一张：多出来的这张是给代码做加权比较的候选，不是要多返回一张
-        ask = max_select + 1 if weighted else max_select
+        # 打分模式多要几张：多出来的是给代码做加权/轮换比较的候选，不是要多返回几张；
+        # 不能超过实际候选数，否则会跟「不要凑数」的规则打架。
+        ask = min(max_select + _WEIGHTED_EXTRA_CANDIDATES, len(pairs)) if weighted else max_select
         prompt = (
             f"用户需求：{user_query}\n\n"
             f"以下是 {len(pairs)} 张候选图片，图号、图片 id 与用户标签的对应关系：\n{mapping}\n\n"
@@ -1259,11 +1348,19 @@ class ImageSearcher:
                 # 打分模式：模型一张分都没打（回了旧格式或分全 0）时不加权，
                 # 否则会退化成"有完美图就直接取它"，比设计意图强得多。
                 if weighted and any(s > 0 for _, s in scored):
-                    weighted_pick = _apply_perfect_weight(scored, max_select)
+                    weighted_pick = _apply_perfect_weight(
+                        scored,
+                        max_select,
+                        usage_weight=_USAGE_WEIGHT,
+                        quality_band=_QUALITY_BAND,
+                    )
                     logger.debug(
-                        "[Wardrobe] 完美加权后取 %d 张: %s",
+                        "[Wardrobe] 参考图加权后取 %d 张: %s",
                         len(weighted_pick),
-                        [(c.get("id"), round(s), bool(c.get("perfect"))) for c, s in scored],
+                        [
+                            (c.get("id"), round(s), int(c.get("_usage_total", 0) or 0), bool(c.get("perfect")))
+                            for c, s in scored
+                        ],
                     )
                     return weighted_pick
                 return chosen[:max_select] if len(chosen) > max_select else chosen

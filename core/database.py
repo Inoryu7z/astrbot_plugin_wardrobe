@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS images (
     favorite TEXT DEFAULT 'none',
     perfect INTEGER DEFAULT 0,
     use_count INTEGER DEFAULT 0,
+    ref_use_count INTEGER DEFAULT 0,
     file_hash TEXT DEFAULT '',
     ref_strength TEXT DEFAULT 'style',
     ref_strength_reason TEXT DEFAULT '',
@@ -201,6 +202,7 @@ class WardrobeDatabase:
                     ("body_focus", "TEXT DEFAULT '[]'"),
                     ("favorite", "TEXT DEFAULT 'none'"),
                     ("use_count", "INTEGER DEFAULT 0"),
+                    ("ref_use_count", "INTEGER DEFAULT 0"),
                     ("file_hash", "TEXT DEFAULT ''"),
                     ("ref_strength", "TEXT DEFAULT 'style'"),
                     ("ref_strength_reason", "TEXT DEFAULT ''"),
@@ -440,12 +442,20 @@ class WardrobeDatabase:
 
         冷却账本要用 last_used_at，而 increment_use_count_by_persona 在人格为空时
         直接 return（空人格不记热度），空人格取图后 last_used_at 不会更新、冷却失效。
+        ref_use_count 是参考图专用计数：不依赖人格、不参与 WebUI 热度展示，
+        只给拍照取图的长期使用惩罚做账本，空人格也照常累加。
         """
         now = datetime.now(timezone.utc).isoformat()
         async with self._lock:
             async with aiosqlite.connect(self.db_path) as db:
                 await db.execute(
-                    "UPDATE images SET last_used_at = ? WHERE id = ?", (now, image_id)
+                    """
+                    UPDATE images
+                    SET last_used_at = ?,
+                        ref_use_count = COALESCE(ref_use_count, 0) + 1
+                    WHERE id = ?
+                    """,
+                    (now, image_id),
                 )
                 await db.commit()
 
@@ -519,7 +529,7 @@ class WardrobeDatabase:
                     image_ids,
                 )
                 cursor = await db.execute(
-                    f"UPDATE images SET use_count = 0, last_used_at = '' WHERE id IN ({placeholders}) AND COALESCE(use_count, 0) != 0",
+                    f"UPDATE images SET use_count = 0, ref_use_count = 0, last_used_at = '' WHERE id IN ({placeholders}) AND (COALESCE(use_count, 0) != 0 OR COALESCE(ref_use_count, 0) != 0)",
                     image_ids,
                 )
                 await db.commit()
